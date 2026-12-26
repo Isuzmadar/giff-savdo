@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TG Gift Shop — Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --card: #181f2c;
+      --text: #eef2f7;
+      --muted: #9aa6b8;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --border: #2a3447;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px 16px 96px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .header h1 { font-size: 18px; margin: 0; }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.18);
+      color: #93c5fd;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .thumb {
+      height: 76px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      background: rgba(255,255,255,0.04);
+    }
+    .rarity {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: #fbbf24;
+    }
+    .title { font-size: 14px; font-weight: 600; }
+    .price { font-size: 13px; color: var(--muted); }
+    .btn {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    .cart-bar {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      background: #121822;
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .checkout-btn {
+      border: 0;
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-weight: 700;
+      color: #08130c;
+      background: var(--accent-2);
+      cursor: pointer;
+    }
+    .note {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🎁 TG Gift Shop</h1>
+    <span class="badge" id="userBadge">Mehmon</span>
+  </div>
+
+  <div class="filters" id="filters">
+    <button class="chip active" data-cat="all">Barchasi</button>
+    <button class="chip" data-cat="common">Common</button>
+    <button class="chip" data-cat="rare">Rare</button>
+    <button class="chip" data-cat="epic">Epic</button>
+    <button class="chip" data-cat="mythic">Mythic</button>
+  </div>
+
+  <div class="grid" id="catalog"></div>
+
+  <p class="note">
+    Eslatma: Buyurtma bosilganda savat ma’lumotlari botga yuboriladi. Real Stars to‘lovi va avtomatik gift yuborish uchun backend/bot webhook ulanishi kerak.
+  </p>
+
+  <div class="cart-bar">
+    <div>
+      <div id="cartCount" style="font-weight:700;">Savat: 0 ta</div>
+      <div id="cartTotal" style="font-size:12px;color:var(--muted);">Jami: 0 ⭐</div>
+    </div>
+    <button class="checkout-btn" id="checkoutBtn">Buyurtma berish</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      const u = tg.initDataUnsafe?.user;
+      if (u) {
+        document.getElementById("userBadge").textContent = `@${u.username || u.first_name}`;
+      }
+    }
+
+    const ITEMS = [
+      { id: "g1", name: "Frost Teddy", cat: "common", rarity: "Common", price: 50, emoji: "🧸" },
+      { id: "g2", name: "Neon Cake", cat: "rare", rarity: "Rare", price: 150, emoji: "🎂" },
+      { id: "g3", name: "Cyber Ring", cat: "epic", rarity: "Epic", price: 500, emoji: "💍" },
+      { id: "g4", name: "Astral Crown", cat: "mythic", rarity: "Mythic", price: 1500, emoji: "👑" }
+    ];
+
+    let activeCat = "all";
+    const cart = {};
+
+    function renderCatalog() {
+      const box = document.getElementById("catalog");
+      const list = activeCat === "all" ? ITEMS : ITEMS.filter(i => i.cat === activeCat);
+      box.innerHTML = list.map(item => `
+        <div class="card">
+          <div>
+            <div class="thumb">${item.emoji}</div>
+            <div class="rarity">${item.rarity}</div>
+            <div class="title">${item.name}</div>
+            <div class="price">${item.price} ⭐</div>
+          </div>
+          <button class="btn" onclick="addToCart('${item.id}')">+ Savatga</button>
+        </div>
+      `).join("");
+    }
+
+    function addToCart(id) {
+      cart[id] = (cart[id] || 0) + 1;
+      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+      renderCart();
+    }
+
+    function renderCart() {
+      let count = 0;
+      let total = 0;
+      for (const [id, qty] of Object.entries(cart)) {
+        const item = ITEMS.find(i => i.id === id);
+        if (item) {
+          count += qty;
+          total += item.price * qty;
+        }
+      }
+      document.getElementById("cartCount").textContent = `Savat: ${count} ta`;
+      document.getElementById("cartTotal").textContent = `Jami: ${total} ⭐`;
+    }
+
+    document.getElementById("filters").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      btn.classList.add("active");
+      activeCat = btn.dataset.cat;
+      renderCatalog();
+    });
+
+    document.getElementById("checkoutBtn").addEventListener("click", () => {
+      const order = Object.entries(cart).map(([id, qty]) => {
+        const item = ITEMS.find(i => i.id === id);
+        return { id, name: item.name, qty, price: item.price };
+      });
+      if (!order.length) {
+        alert("Avval kamida bitta gift tanlang.");
+        return;
+      }
+      const payload = JSON.stringify({ type: "tg_gift_order", order });
+      if (tg) {
+        tg.sendData(payload);
+        tg.close();
+      } else {
+        console.log("Order:", payload);
+        alert("Brauzer rejimi: buyurtma konsolga chiqarildi.");
+      }
+    });
+
+    renderCatalog();
+    renderCart();
+  </script>
+</body>
+</html>
